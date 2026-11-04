@@ -166,6 +166,10 @@ export interface MamaBabiAPI {
     templates: () => Promise<ApiResult<LabelTemplateSummary[]>>;
     getTemplate: (id: string) => Promise<ApiResult<LabelTemplateSummary>>;
     printBatch: (input: PrintLabelsInput) => Promise<ApiResult<{ printed: boolean; labelCount: number }>>;
+    /** The first `limit` labels printBatch would print — exactly as it would price them. */
+    previewBatch: (input: { items: PrintLabelsInput['items']; limit?: number }) => Promise<
+      ApiResult<Array<{ name: string; sku: string; barcode: string; price: number; originalPrice?: number }>>
+    >;
     feed: (input?: {
       rollConfig?: Partial<LabelTemplateSummary['rollConfig']>;
       widthMm?: number;
@@ -392,6 +396,7 @@ export function createApi(): MamaBabiAPI {
       templates: () => invoke(IPC_CHANNELS.LABEL_TEMPLATES),
       getTemplate: (id) => invoke(IPC_CHANNELS.LABEL_TEMPLATE_GET, id),
       printBatch: (input) => invoke(IPC_CHANNELS.LABEL_PRINT_BATCH, input),
+      previewBatch: (input) => invoke(IPC_CHANNELS.LABEL_PREVIEW_BATCH, input),
       feed: (input) => invoke(IPC_CHANNELS.LABEL_FEED, input),
       calibrate: (input) => invoke(IPC_CHANNELS.LABEL_CALIBRATE, input),
     },

@@ -60,35 +60,6 @@ export function productToLabelProduct(
   };
 }
 
-/** Expand GRN line items into label row order (one entry per printed label). */
-export function expandGrnLabelProducts(
-  items: Array<{
-    productId: string;
-    productName: string;
-    productSku: string;
-    qty: number;
-    unitRetail: number;
-  }>,
-  products: Product[],
-): LabelProduct[] {
-  const result: LabelProduct[] = [];
-  for (const item of items) {
-    const product = products.find((p) => p.id === item.productId);
-    const price = item.unitRetail ?? product?.salePrice ?? product?.retailPrice ?? 0;
-    const retail = product?.retailPrice ?? 0;
-    const labelProduct: LabelProduct = {
-      name: item.productName || product?.name || 'Product',
-      sku: item.productSku || product?.sku || '',
-      barcode: normalizeBarcodeForPrint(product?.barcode ?? ''),
-      price,
-      originalPrice: retail > price ? retail : undefined,
-    };
-    const copies = Math.max(1, item.qty);
-    for (let i = 0; i < copies; i++) result.push({ ...labelProduct });
-  }
-  return result;
-}
-
 /** Expand product selection into label row order (one entry per printed label). */
 export function expandLabelPrintProducts(
   products: Product[],

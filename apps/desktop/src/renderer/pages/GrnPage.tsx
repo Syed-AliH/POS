@@ -9,7 +9,6 @@ import { LabelPrintPreviewModal } from '@renderer/components/designer/LabelRollP
 import { Modal } from '@renderer/components/Modal';
 import { ProductSearchModal } from '@renderer/components/ProductSearchModal';
 import {
-  expandGrnLabelProducts,
   normalizeLabelTemplate,
   pickLabelTemplateId,
   resolveLabelLayoutForPreview,
@@ -24,6 +23,7 @@ import { getActiveRoute, registerPageShortcuts } from '@renderer/lib/shortcuts';
 import { toast } from '@renderer/stores/toastStore';
 import { useLabelDefaultsStore } from '@renderer/stores/labelDefaultsStore';
 import { formatDateOnly, formatDateTime } from '@shared/datetime';
+import type { LabelProduct } from '@mama-babi/printer';
 import type { GrnPaymentType, GrnSummary, LabelTemplateSummary, Product, Vendor } from '@shared/types';
 
 type GrnDraftLine = {
@@ -856,21 +856,24 @@ export function GrnPage() {
   const grnPreviewLayout = activeLabelTemplate
     ? resolveLabelLayoutForPreview(activeLabelTemplate, storeName)
     : null;
-  // The preview only draws the first couple of rows. Expanding every copy of a large
-  // GRN — with a product lookup per line — on every render made the whole page lag.
-  const grnPreviewProducts = useMemo(() => {
-    if (!printLabelsOpen || !selectedGrn) return [];
-    const PREVIEW_LABELS = 16;
-    const previewItems: GrnSummary['items'] = [];
-    let count = 0;
-    for (const item of selectedGrn.items) {
-      if (count >= PREVIEW_LABELS) break;
-      const qty = Math.min(Math.max(1, item.qty), PREVIEW_LABELS - count);
-      previewItems.push({ ...item, qty });
-      count += qty;
-    }
-    return expandGrnLabelProducts(previewItems, products);
-  }, [printLabelsOpen, selectedGrn, products]);
+  // Asked of the print handler itself, so the preview shows the labels exactly as they
+  // will print — priced from the product row (sale price as NOW, retail as WAS), not
+  // from the GRN line. Only the first rows are drawn, so only those are built.
+  const [grnPreview, setGrnPreview] = useState<{ products?: LabelProduct[]; error?: string } | null>(null);
+  useEffect(() => {
+    if (!printLabelsOpen || !selectedGrn) return;
+    let cancelled = false;
+    setGrnPreview(null);
+    void api.labels
+      .previewBatch({ items: selectedGrn.items.map((i) => ({ productId: i.productId, copies: i.qty })), limit: 16 })
+      .then((r) => {
+        if (cancelled) return;
+        setGrnPreview(r.success ? { products: r.data ?? [] } : { error: r.error ?? 'Could not load the preview' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [printLabelsOpen, selectedGrn]);
 
   const filteredProducts = products.filter((p) =>
     !productSearch || p.name.toLowerCase().includes(productSearch.toLowerCase()) || p.sku.toLowerCase().includes(productSearch.toLowerCase()),
@@ -1504,7 +1507,9 @@ export function GrnPage() {
           layout={grnPreviewLayout}
           labelCount={grnLabelCount}
           printing={labelPrinting}
-          products={grnPreviewProducts}
+          products={grnPreview?.products}
+          previewLoading={!grnPreview}
+          previewError={grnPreview?.error}
           description={`GRN ${selectedGrn.grnNumber} · ${grnLabelCount} label${grnLabelCount !== 1 ? 's' : ''} for received items`}
           templateSelector={
             labelTemplates.length > 1 ? (

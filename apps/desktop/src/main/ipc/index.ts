@@ -59,7 +59,7 @@ import {
   handleGrnVoid,
 } from './grn';
 import { handleListPrinters, handleSettingsGet, handleSettingsGetAll, handleSettingsSet } from './settings';
-import { handleLabelPrintBatch, handleLabelTemplateGet, handleLabelTemplates } from './labels';
+import { handleLabelPreviewBatch, handleLabelPrintBatch, handleLabelTemplateGet, handleLabelTemplates } from './labels';
 import {
   handleLabelCalibrate,
   handleLabelFeed,
@@ -327,6 +327,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.LABEL_TEMPLATE_GET, (_e, id: string) =>
     withCloud(IPC_CHANNELS.LABEL_TEMPLATE_GET, () => handleLabelTemplateGet(id), [id]));
   ipcMain.handle(IPC_CHANNELS.LABEL_PRINT_BATCH, (_e, input) => handleLabelPrintBatch(input));
+  ipcMain.handle(IPC_CHANNELS.LABEL_PREVIEW_BATCH, (_e, input) => handleLabelPreviewBatch(input));
   ipcMain.handle(IPC_CHANNELS.REPORT_DAILY_SALES, (_e, params) =>
     withCloud(IPC_CHANNELS.REPORT_DAILY_SALES, () => handleDailySales(params), [params]));
   ipcMain.handle(IPC_CHANNELS.REPORT_EOD, (_e, params) =>

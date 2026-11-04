@@ -69,6 +69,51 @@ export function handleLabelTemplateGet(id: string): ApiResult<LabelTemplateSumma
   }
 }
 
+/**
+ * One entry per printed label, in roll order, priced from the product row as it is
+ * now. The print preview goes through this too, so the preview cannot drift from what
+ * the printer receives (it once priced GRN labels from the GRN line and missed the
+ * sale price). `limit` stops early for previews of large batches.
+ */
+async function buildLabelProducts(
+  items: Array<{ productId: string; copies: number }>,
+  limit = Infinity,
+): Promise<{ labelProducts: LabelPrintProduct[]; notFound: string[] }> {
+  const labelProducts: LabelPrintProduct[] = [];
+  const notFound: string[] = [];
+  const productsById = await loadProductsForLabels(items.map((i) => i.productId));
+
+  for (const item of items) {
+    if (labelProducts.length >= limit) break;
+    const product = productsById.get(item.productId);
+    if (!product) {
+      notFound.push(item.productId);
+      continue;
+    }
+
+    const copies = Math.min(Math.max(1, item.copies), limit - labelProducts.length);
+    const labelProduct = toLabelPrintProduct(product);
+    for (let i = 0; i < copies; i++) {
+      labelProducts.push({ ...labelProduct });
+    }
+  }
+  return { labelProducts, notFound };
+}
+
+/** The first `limit` labels a print batch would produce, for the print preview. */
+export async function handleLabelPreviewBatch(input: {
+  items: Array<{ productId: string; copies: number }>;
+  limit?: number;
+}): Promise<ApiResult<LabelPrintProduct[]>> {
+  try {
+    requireRole('super_admin', 'manager');
+    const { labelProducts } = await buildLabelProducts(input.items, Math.max(1, input.limit ?? 16));
+    return { success: true, data: labelProducts };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : 'Preview failed' };
+  }
+}
+
 export async function handleLabelPrintBatch(input: {
   templateId: string;
   items: Array<{ productId: string; copies: number }>;
@@ -80,23 +125,7 @@ export async function handleLabelPrintBatch(input: {
     const template = getLabelTemplateById(input.templateId);
     if (!template) return { success: false, error: 'Template not found' };
 
-    const labelProducts: LabelPrintProduct[] = [];
-    const notFound: string[] = [];
-    const productsById = await loadProductsForLabels(input.items.map((i) => i.productId));
-
-    for (const item of input.items) {
-      const product = productsById.get(item.productId);
-      if (!product) {
-        notFound.push(item.productId);
-        continue;
-      }
-
-      const copies = Math.max(1, item.copies);
-      const labelProduct = toLabelPrintProduct(product);
-      for (let i = 0; i < copies; i++) {
-        labelProducts.push({ ...labelProduct });
-      }
-    }
+    const { labelProducts, notFound } = await buildLabelProducts(input.items);
 
     console.log('[label:print-batch] items received:', input.items.length,
       '| labels:', labelProducts.length,

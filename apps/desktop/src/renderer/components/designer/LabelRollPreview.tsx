@@ -140,6 +140,8 @@ export function LabelPrintPreviewModal({
   products: previewProducts,
   templateSelector,
   description,
+  previewLoading,
+  previewError,
 }: {
   open: boolean;
   onClose: () => void;
@@ -157,6 +159,9 @@ export function LabelPrintPreviewModal({
   templateSelector?: ReactNode;
   /** Optional subtitle below the title (defaults to template summary). */
   description?: string;
+  /** The real labels are still being fetched — show that, never sample labels. */
+  previewLoading?: boolean;
+  previewError?: string;
 }) {
   if (!open) return null;
 
@@ -189,15 +194,21 @@ export function LabelPrintPreviewModal({
         {templateSelector && <div className="mb-4">{templateSelector}</div>}
 
         <div className="flex justify-center mb-4 p-4 bg-slate-50 dark:bg-slate-800 rounded-lg">
-          <LabelRollPreview
-            widthMm={widthMm}
-            heightMm={heightMm}
-            rollConfig={rollConfig}
-            layout={layout}
-            previewRows={previewRows}
-            highlightSlots={slots}
-            products={rollProducts}
-          />
+          {previewError ? (
+            <p className="py-8 text-sm text-red-600">{previewError}</p>
+          ) : previewLoading ? (
+            <p className="py-8 text-sm text-slate-500">Loading preview…</p>
+          ) : (
+            <LabelRollPreview
+              widthMm={widthMm}
+              heightMm={heightMm}
+              rollConfig={rollConfig}
+              layout={layout}
+              previewRows={previewRows}
+              highlightSlots={slots}
+              products={rollProducts}
+            />
+          )}
         </div>
 
         <p className="text-xs text-slate-500 mb-4">

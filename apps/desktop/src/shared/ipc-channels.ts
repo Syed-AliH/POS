@@ -52,6 +52,7 @@ export const IPC_CHANNELS = {
   LABEL_TEMPLATES: 'label:templates',
   LABEL_TEMPLATE_GET: 'label:template-get',
   LABEL_PRINT_BATCH: 'label:print-batch',
+  LABEL_PREVIEW_BATCH: 'label:preview-batch',
   LABEL_FEED: 'label:feed',
   LABEL_CALIBRATE: 'label:calibrate',
   REPORT_DAILY_SALES: 'report:daily-sales',
