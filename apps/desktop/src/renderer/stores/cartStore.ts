@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import type { CartItem, Customer, Product, SaleSummary } from '@shared/types';
+import type { BasketCharge, CartItem, Customer, Product, SaleSummary } from '@shared/types';
+import { parseBasketCharges } from '@shared/basketCharges';
 
 export interface EditingSale {
   id: string;
@@ -30,6 +31,11 @@ interface CartState {
   adjustmentAmount: number;
   /** Manual global discount percent applied to every scanned line (and future scans). */
   globalDiscountPercent: number;
+  /**
+   * One packing charge per basket scanned (basket, tags, net, ribbon). Its products are
+   * ordinary lines in `items`; this is only the extra the basket itself costs.
+   */
+  basketCharges: BasketCharge[];
   customer: Customer | null;
   loyaltyPointsRedeemed: number;
   promotionIds: string[];
@@ -50,6 +56,8 @@ interface CartState {
   setPromoCode: (discount: number, id: string | null, label: string) => void;
   clearPromoCode: () => void;
   setAdjustment: (amount: number) => void;
+  addBasketCharge: (charge: BasketCharge) => void;
+  removeBasketCharge: (index: number) => void;
   setCustomer: (customer: Customer | null) => void;
   setLoyaltyRedemption: (points: number) => void;
   setHeldSaleId: (id: string | null) => void;
@@ -74,6 +82,7 @@ const emptyCart = {
   discountReason: '',
   adjustmentAmount: 0,
   globalDiscountPercent: 0,
+  basketCharges: [] as BasketCharge[],
   customer: null as Customer | null,
   loyaltyPointsRedeemed: 0,
   promotionIds: [] as string[],
@@ -187,6 +196,13 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   setAdjustment: (amount) => set({ adjustmentAmount: Number.isFinite(amount) ? amount : 0 }),
 
+  addBasketCharge: (charge) => {
+    if (!(charge.amount > 0)) return;
+    set({ basketCharges: [...get().basketCharges, charge] });
+  },
+
+  removeBasketCharge: (index) => set({ basketCharges: get().basketCharges.filter((_, i) => i !== index) }),
+
   setCustomer: (customer) => set({ customer, loyaltyPointsRedeemed: 0 }),
 
   setLoyaltyRedemption: (points) => set({ loyaltyPointsRedeemed: Math.max(0, points) }),
@@ -204,15 +220,20 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   restoreHeldSale: (sale, customer = null) => {
     const base = Date.now();
+    // Basket packing was netted into the stored discount; take it back out as explicit
+    // charges so the completed sale re-adds it (see parseBasketCharges for why).
+    const { charges, otherReason } = parseBasketCharges(sale.discountReason);
+    const chargeTotal = charges.reduce((s, c) => s + c.amount, 0);
     set({
       items: sale.items.map((item, index) => ({
         ...item,
         scannedAt: item.scannedAt ?? base + index,
       })),
       lastScannedProductId: sale.items.length ? sale.items[sale.items.length - 1]!.productId : null,
-      discountAmount: sale.discountAmount,
-      discountReason: sale.discountReason ?? '',
+      discountAmount: sale.discountAmount + chargeTotal,
+      discountReason: otherReason,
       adjustmentAmount: 0,
+      basketCharges: charges,
       customer,
       loyaltyPointsRedeemed: 0,
       promotionIds: [],
@@ -262,6 +283,7 @@ export const useCartStore = create<CartState>((set, get) => ({
     const discount = get().discountAmount;
     const promoCodeDiscount = get().promoCodeDiscount;
     const adjustment = get().adjustmentAmount;
-    return Math.max(0, subtotal - discount - promoCodeDiscount + adjustment);
+    const basketCharges = get().basketCharges.reduce((s, c) => s + c.amount, 0);
+    return Math.max(0, subtotal - discount - promoCodeDiscount + adjustment + basketCharges);
   },
 }));

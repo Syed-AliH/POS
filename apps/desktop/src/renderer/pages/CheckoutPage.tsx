@@ -55,6 +55,9 @@ function toProduct(p: SearchProduct): Product {
   };
 }
 
+/** A basket label's code — "BK" + 9 digits (see newBasketBarcode). */
+const BASKET_CODE = /^BK\d{9}$/i;
+
 const WORKFLOW_STEPS = [
   { id: 'search', label: 'Find product', hint: 'F1 search or scan barcode' },
   { id: 'cart', label: 'Review cart', hint: 'Adjust qty and discounts' },
@@ -75,8 +78,10 @@ export function CheckoutPage() {
 
   const {
     items, lastScannedProductId, discountAmount, discountReason, adjustmentAmount, globalDiscountPercent, promotionIds, promoCodeDiscount, promoCodeId, promoCodeLabel, customer, loyaltyPointsRedeemed, heldSaleId, editingSale,
+    basketCharges,
     addProduct, updateQuantity, updateLineDiscount, setGlobalDiscount, removeItem, clear,
     setDiscount, setPromoCode, clearPromoCode, setAdjustment, setCustomer, setLoyaltyRedemption, restoreHeldSale,
+    addBasketCharge, removeBasketCharge,
     getSubtotal,
   } = useCartStore();
 
@@ -193,7 +198,8 @@ export function CheckoutPage() {
     [billedItems],
   );
   /** What the bill is worth now — the goods the customer is keeping, after discounts. */
-  const netTotal = subtotal - discountAmount - promoCodeDiscount + adjustmentAmount - loyaltyDiscount;
+  const basketChargeTotal = basketCharges.reduce((sum, c) => sum + c.amount, 0);
+  const netTotal = subtotal - discountAmount - promoCodeDiscount + adjustmentAmount + basketChargeTotal - loyaltyDiscount;
   const total = Math.max(0, netTotal);
   /**
    * Cash still to move, and in which direction.
@@ -383,7 +389,68 @@ export function CheckoutPage() {
     return true;
   }, [items, stockMap, addProduct]);
 
+  /**
+   * A basket label: every product in the basket goes in as an ordinary line (so any of
+   * them can be removed or swapped like a scanned item), plus the basket's packing
+   * charge as its own removable row. Products come from the in-memory catalogue; only
+   * the basket itself is one lookup.
+   */
+  const addBasket = useCallback(async (code: string) => {
+    if (editingSale) {
+      toast.warning('Finish or cancel the bill edit before scanning a basket');
+      return;
+    }
+    const result = await api.baskets.lookup(code.trim());
+    if (!result.success) {
+      toast.error(result.error ?? 'Basket lookup failed');
+      return;
+    }
+    const basket = result.data;
+    if (!basket) {
+      toast.error(`No basket for code: ${code}`);
+      return;
+    }
+    if (basket.status === 'draft') {
+      toast.warning(`“${basket.name || 'Untitled draft'}” is still a draft — finish it on the Baskets page before selling it`);
+      return;
+    }
+    const catalogue = useProductSearchStore.getState();
+    const skipped: string[] = [];
+    const lowStock: string[] = [];
+    let added = 0;
+    for (const line of basket.items) {
+      const cached = line.available ? catalogue.byId.get(line.productId) : undefined;
+      let product: Product | null = cached ? toProduct(cached) : null;
+      if (!product && line.available) {
+        // Added since the catalogue was cached (or on another till).
+        const fetched = await api.products.get(line.productId);
+        product = fetched.success && fetched.data ? fetched.data : null;
+      }
+      if (!product) {
+        skipped.push(line.productName);
+        continue;
+      }
+      const onHand = stockMap[product.id] ?? product.stockQty;
+      const productId = product.id;
+      const inCart = useCartStore.getState().items.find((i) => i.productId === productId)?.quantity ?? 0;
+      if (onHand - inCart < line.quantity) lowStock.push(product.name);
+      addProduct(product, line.quantity);
+      added += line.quantity;
+    }
+    if (added) addBasketCharge({ basketId: basket.id, name: basket.name, amount: basket.packingCharge });
+    toast.success(
+      `Basket “${basket.name}”: ${added} item${added === 1 ? '' : 's'}` +
+        (basket.packingCharge > 0 && added ? ` + packing PKR ${basket.packingCharge.toFixed(0)}` : ''),
+    );
+    if (skipped.length) toast.warning(`Not added — no longer sold: ${skipped.join(', ')}`);
+    if (lowStock.length) toast.warning(`Low or no stock on record: ${lowStock.join(', ')}`);
+  }, [editingSale, stockMap, addProduct, addBasketCharge]);
+
   const lookupBarcode = useCallback(async (barcode: string) => {
+    if (BASKET_CODE.test(barcode.trim())) {
+      await addBasket(barcode);
+      return;
+    }
     // Scanner path: hit the in-memory index first so a scan adds instantly.
     const cached = findCachedByBarcode(barcode);
     if (cached) {
@@ -397,7 +464,7 @@ export function CheckoutPage() {
     } else {
       toast.error(`No product for barcode: ${barcode}`);
     }
-  }, [addProductSafe]);
+  }, [addProductSafe, addBasket]);
 
   const loadHeldSales = useCallback(async () => {
     const result = await api.sales.list({ status: 'held', limit: 20 });
@@ -426,6 +493,7 @@ export function CheckoutPage() {
       heldKey,
       discountAmount: (discountAmount + promoCodeDiscount) || undefined,
       adjustmentAmount: adjustmentAmount || undefined,
+      basketCharges: basketCharges.length ? basketCharges : undefined,
       promotionIds: promotionIds.length ? promotionIds : undefined,
     });
     if (result.success) {
@@ -433,7 +501,7 @@ export function CheckoutPage() {
       clear();
     } else toast.error(result.error ?? 'Hold failed');
     setProcessing(false);
-  }, [items, customer, customerName, customerPhone, discountAmount, promoCodeDiscount, adjustmentAmount, promotionIds, heldSaleId, clear, processing, editingSale]);
+  }, [items, customer, customerName, customerPhone, discountAmount, promoCodeDiscount, adjustmentAmount, basketCharges, promotionIds, heldSaleId, clear, processing, editingSale]);
 
   const handleDiscardHeld = async (saleId: string) => {
     const result = await api.sales.discardHeld(saleId);
@@ -611,6 +679,7 @@ export function CheckoutPage() {
       discountAmount: (discountAmount + promoCodeDiscount) || undefined,
       discountReason: [discountReason, promoCodeLabel ? `Promo ${promoCodeLabel}` : ''].filter(Boolean).join('; ') || undefined,
       adjustmentAmount: adjustmentAmount || undefined,
+      basketCharges: basketCharges.length ? basketCharges : undefined,
       loyaltyPointsRedeemed: loyaltyPointsRedeemed || undefined,
       promotionIds: promotionIds.length ? promotionIds : undefined,
       giftCardCode: paymentMethod === 'wallet' ? giftCardCode : undefined,
@@ -712,6 +781,11 @@ export function CheckoutPage() {
   const submitProductSearch = useCallback(async () => {
     const q = search.trim();
     if (!q) return;
+    if (BASKET_CODE.test(q)) {
+      setSearch('');
+      await addBasket(q);
+      return;
+    }
 
     // Exact barcode/SKU wins, then the current result list — both from memory, so
     // pressing Enter no longer costs two requests.
@@ -746,7 +820,7 @@ export function CheckoutPage() {
     if (/^[0-9A-Za-z-]+$/.test(q) && q.length >= 4) {
       toast.error(`No product for barcode: ${q}`);
     }
-  }, [search, searchResults, searchIndex, addProductSafe]);
+  }, [search, searchResults, searchIndex, addProductSafe, addBasket]);
 
   const handleSearch = (q: string) => {
     setSearch(q);
@@ -1191,6 +1265,23 @@ export function CheckoutPage() {
                 <span>- PKR {loyaltyDiscount.toFixed(2)}</span>
               </div>
             )}
+            {basketCharges.map((c, i) => (
+              <div key={`${c.basketId}-${i}`} className="flex items-center justify-between text-sm text-amber-700">
+                <span className="flex items-center">
+                  Basket packing — {c.name}
+                  <button
+                    type="button"
+                    className="ml-1 flex h-8 w-8 items-center justify-center rounded text-red-500 hover:bg-red-50"
+                    onClick={() => removeBasketCharge(i)}
+                    aria-label={`Remove basket packing for ${c.name}`}
+                    title="Remove the packing charge (the basket's items stay)"
+                  >
+                    ×
+                  </button>
+                </span>
+                <span>+ PKR {c.amount.toFixed(2)}</span>
+              </div>
+            ))}
             {adjustmentAmount !== 0 && (
               <div className={`flex justify-between text-sm ${adjustmentAmount < 0 ? 'text-green-700' : 'text-amber-700'}`}>
                 <span>{adjustmentAmount < 0 ? 'Discount adjustment' : 'Surcharge'}</span>

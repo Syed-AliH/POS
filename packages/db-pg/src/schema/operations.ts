@@ -113,6 +113,36 @@ export const expenses = pgTable('expenses', {
   statusCreatedIdx: index('idx_expenses_status_created').on(t.status, t.createdAt),
 }));
 
+/**
+ * The owner's own money, kept apart from the till drawer: what the owner holds in
+ * cash and in the bank, and what they spend from it. Cash handed over at Day Close
+ * is NOT stored here — it is read from eod_reports.cash_to_owner, so a corrected
+ * Day Close corrects the owner's balance too.
+ *
+ * kind: 'opening' — the starting balance of `account` as of entry_date (one live row
+ *       per account; replacing it soft-deletes the old one)
+ *       'in' / 'out' — money into / out of `account`
+ *       'transfer' — from `account` to `to_account` (e.g. cash deposited in the bank)
+ */
+export const ownerMoneyEntries = pgTable('owner_money_entries', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: ['opening', 'in', 'out', 'transfer'] }).notNull(),
+  account: text('account', { enum: ['cash', 'bank'] }).notNull(),
+  toAccount: text('to_account', { enum: ['cash', 'bank'] }),
+  amount: doublePrecision('amount').notNull(),
+  /** What the money was for (out) or where it came from (in) — the analysis key. */
+  category: text('category'),
+  payee: text('payee'),
+  notes: text('notes'),
+  /** The calendar day it happened (yyyy-mm-dd), not when it was typed in. */
+  entryDate: text('entry_date').notNull(),
+  createdBy: text('created_by').notNull(),
+  ...syncColumns,
+  ...timestamps,
+}, (t) => ({
+  dateIdx: index('idx_owner_money_entry_date').on(t.entryDate),
+}));
+
 export const giftCards = pgTable('gift_cards', {
   id: text('id').primaryKey(),
   code: text('code').notNull().unique(),

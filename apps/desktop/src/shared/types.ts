@@ -133,6 +133,11 @@ export interface CreateSaleInput {
   discountReason?: string;
   /** Manual bill adjustment: positive increases the total (surcharge), negative decreases it (extra discount). */
   adjustmentAmount?: number;
+  /**
+   * Packing charge of each basket scanned into the bill (basket, tags, net, ribbon).
+   * Raises the total like a surcharge and is named on the bill as "Basket packing".
+   */
+  basketCharges?: BasketCharge[];
   loyaltyPointsRedeemed?: number;
   promotionIds?: string[];
   paymentMethod: PaymentMethod;
@@ -322,6 +327,8 @@ export interface ReceiptPreview {
   items: Array<{ name: string; qty: number; unitPrice: number; lineTotal: number }>;
   subtotal: number;
   discountAmount: number;
+  /** Names a negative discountAmount (basket packing or a surcharge). */
+  discountReason?: string | null;
   taxAmount: number;
   totalAmount: number;
   paymentMethod: string;
@@ -919,4 +926,54 @@ export interface SyncQueueItem {
   operation: string;
   status: string;
   createdAt: string;
+}
+
+// ── Baskets ─────────────────────────────────────────────────────────────────
+
+/** One basket's packing charge on a bill. */
+export interface BasketCharge {
+  basketId: string;
+  name: string;
+  amount: number;
+}
+
+export interface BasketLine {
+  productId: string;
+  productName: string;
+  sku: string;
+  barcode: string | null;
+  quantity: number;
+  /** The product's selling price now (sale price if marked down, else retail). */
+  unitPrice: number;
+  /** False when the product was deleted after the basket was saved. */
+  available: boolean;
+}
+
+/** A basket design with its lines priced at today's prices. */
+export interface Basket {
+  id: string;
+  name: string;
+  /** Scannable code on the basket's label, always "BK" + digits. */
+  barcode: string;
+  /** Basket + tags + net roll + ribbon, as one amount. */
+  packingCharge: number;
+  /** 'draft' = still being built: not sellable at Checkout, no label. */
+  status: 'draft' | 'ready';
+  items: BasketLine[];
+  itemsTotal: number;
+  /** itemsTotal + packingCharge — what the label shows. */
+  total: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BasketInput {
+  name: string;
+  packingCharge: number;
+  items: Array<{ productId: string; quantity: number }>;
+  /**
+   * Save unfinished: no name or items required. Only a basket that is still a draft
+   * can be saved as one — a finished basket's labels are already out in the shop.
+   */
+  draft?: boolean;
 }

@@ -249,6 +249,17 @@ export function handleSaleCreate(input: CreateSaleInput): ApiResult<SaleSummary>
       discountReason = discountReason ? `${discountReason}; ${label}` : label;
     }
 
+    // Basket packing raises the total exactly like a surcharge (stored netted into the
+    // discount, so hold/resume and bill edits carry it), but is named for the receipt.
+    // Same rule as apps/api sales.service.ts.
+    for (const charge of input.basketCharges ?? []) {
+      const amount = Number(charge.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      discountAmount -= amount;
+      const label = `Basket packing – ${String(charge.name ?? 'Basket').replace(/[;()\s]+/g, ' ').trim().slice(0, 60)} (${amount.toFixed(2)})`;
+      discountReason = discountReason ? `${discountReason}; ${label}` : label;
+    }
+
     const totalAmount = Math.max(0, subtotal - discountAmount);
 
     if (input.paymentMethod === 'wallet' && input.status !== 'held') {
@@ -436,6 +447,7 @@ export function handleSaleReceiptPreview(saleId: string): ApiResult<ReceiptPrevi
         })),
         subtotal: summary.subtotal,
         discountAmount: summary.discountAmount,
+        discountReason: summary.discountReason,
         taxAmount: summary.taxAmount,
         totalAmount: summary.totalAmount,
         paymentMethod: summary.paymentMethod,

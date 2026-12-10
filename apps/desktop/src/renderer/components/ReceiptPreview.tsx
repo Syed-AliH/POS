@@ -28,6 +28,12 @@ export function ReceiptPreview({ data, className }: { data: ReceiptPreviewData; 
       <div className="border-t pt-2 text-xs space-y-0.5">
         <div className="flex justify-between"><span>Subtotal</span><span>{data.subtotal.toFixed(2)}</span></div>
         {data.discountAmount > 0 && <div className="flex justify-between"><span>Discount</span><span>-{data.discountAmount.toFixed(2)}</span></div>}
+        {data.discountAmount < 0 && (
+          <div className="flex justify-between">
+            <span>{/basket packing/i.test(data.discountReason ?? '') ? 'Basket packing' : 'Surcharge'}</span>
+            <span>+{(-data.discountAmount).toFixed(2)}</span>
+          </div>
+        )}
         {data.taxAmount > 0 && <div className="flex justify-between"><span>Tax</span><span>{data.taxAmount.toFixed(2)}</span></div>}
         <div className="flex justify-between font-bold text-sm"><span>Total</span><span>PKR {data.totalAmount.toFixed(2)}</span></div>
         {data.paymentMethod === 'split' && data.splitCashAmount != null ? (

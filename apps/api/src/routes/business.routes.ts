@@ -14,6 +14,7 @@ import * as templates from '../services/templates.service';
 import * as promoCodes from '../services/promoCodes.service';
 import * as eodReports from '../services/eodReports.service';
 import * as expenses from '../services/expenses.service';
+import * as baskets from '../services/baskets.service';
 import type { JwtUser } from '../types';
 
 const manager = [authenticate, requireRoles('super_admin', 'manager')];
@@ -549,6 +550,38 @@ export async function businessRoutes(app: FastifyInstance) {
   });
 
   // ── Expenses (the till's Expenses tab; EOD reads the day's total back) ──
+  // ── Baskets (salesman builds them; any signed-in user) ──────────────────
+  app.get('/baskets', { preHandler: anyUser }, async () => baskets.listBaskets(app.db));
+  // Before /baskets/:id, so "lookup" is never read as an id.
+  app.get('/baskets/lookup/:code', { preHandler: anyUser }, async (request) => {
+    const { code } = request.params as { code: string };
+    return baskets.lookupBasket(app.db, code);
+  });
+  app.get('/baskets/:id', { preHandler: anyUser }, async (request) => {
+    const { id } = request.params as { id: string };
+    return baskets.getBasket(app.db, id);
+  });
+  app.post('/baskets', { preHandler: anyUser }, async (request) => {
+    const user = request.user as JwtUser;
+    const result = await baskets.createBasket(app.db, user.id, request.body as baskets.BasketInput);
+    if (result.success) await logAuditEvent(app.db, { userId: user.id, module: 'baskets', action: 'create', recordId: result.data.id, ip: request.ip });
+    return result;
+  });
+  app.patch('/baskets/:id', { preHandler: anyUser }, async (request) => {
+    const user = request.user as JwtUser;
+    const { id } = request.params as { id: string };
+    const result = await baskets.updateBasket(app.db, id, request.body as baskets.BasketInput);
+    if (result.success) await logAuditEvent(app.db, { userId: user.id, module: 'baskets', action: 'update', recordId: id, ip: request.ip });
+    return result;
+  });
+  app.delete('/baskets/:id', { preHandler: anyUser }, async (request) => {
+    const user = request.user as JwtUser;
+    const { id } = request.params as { id: string };
+    const result = await baskets.deleteBasket(app.db, id);
+    if (result.success) await logAuditEvent(app.db, { userId: user.id, module: 'baskets', action: 'delete', recordId: id, ip: request.ip });
+    return result;
+  });
+
   app.get('/expense-categories', { preHandler: anyUser }, async () => expenses.listExpenseCategories(app.db));
 
   app.get('/expenses', { preHandler: anyUser }, async (request) => {

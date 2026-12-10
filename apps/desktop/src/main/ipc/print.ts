@@ -28,6 +28,7 @@ function toReceiptSale(summary: SaleSummary): ReceiptSale {
     })),
     subtotal: summary.subtotal,
     discountAmount: summary.discountAmount,
+    discountReason: summary.discountReason,
     taxAmount: summary.taxAmount,
     totalAmount: summary.totalAmount,
     ...receiptPayment(summary),

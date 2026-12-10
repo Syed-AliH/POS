@@ -237,7 +237,10 @@ export interface ReceiptSale {
     originalPrice?: number;
   }>;
   subtotal: number;
+  /** Net of discounts and charges: negative when charges (basket packing, surcharge) outweigh them. */
   discountAmount: number;
+  /** The sale's stored reason — names what a negative discountAmount was for. */
+  discountReason?: string | null;
   taxAmount: number;
   totalAmount: number;
   paymentMethod: string;
@@ -380,6 +383,7 @@ export function formatReceipt(
   lines.push(pad('Total items:', String(totalQuantity)));
   if (sections.showSubtotal) lines.push(pad('Subtotal:', fmt(sale.subtotal)));
   if (sections.showDiscount && sale.discountAmount > 0) lines.push(pad('Discount:', `-${fmt(sale.discountAmount)}`));
+  if (sale.discountAmount < 0) lines.push(pad(`${receiptChargeLabel(sale)}:`, `+${fmt(-sale.discountAmount)}`));
   if (sections.showTax) lines.push(pad('Tax:', fmt(sale.taxAmount)));
   lines.push(pad('TOTAL:', fmt(sale.totalAmount)));
   lines.push(dash);
@@ -822,3 +826,13 @@ export {
   RECEIPT_PRINT_MARGIN_MM,
   RECEIPT_PRINTABLE_MM,
 } from './receiptRender';
+
+/**
+ * What a net charge on the bill is called. A sale's charges are stored netted into
+ * discountAmount (negative = the bill went up), and before this the receipt printed
+ * nothing for them — the total silently exceeded the subtotal. Always printed, even
+ * when the discount row is switched off, because it is money the customer pays.
+ */
+export function receiptChargeLabel(sale: Pick<ReceiptSale, 'discountReason'>): string {
+  return /basket packing/i.test(sale.discountReason ?? '') ? 'Basket packing' : 'Surcharge';
+}

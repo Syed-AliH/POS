@@ -1,0 +1,1 @@
+ALTER TABLE "baskets" ADD COLUMN "status" text DEFAULT 'ready' NOT NULL;

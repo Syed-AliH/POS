@@ -140,6 +140,15 @@ export const IPC_CHANNELS = {
   GIFT_CARD_RELOAD: 'gift-card:reload',
   GIFT_CARD_DEACTIVATE: 'gift-card:deactivate',
 
+  BASKET_LIST: 'basket:list',
+  BASKET_GET: 'basket:get',
+  BASKET_LOOKUP: 'basket:lookup',
+  BASKET_CREATE: 'basket:create',
+  BASKET_UPDATE: 'basket:update',
+  BASKET_DELETE: 'basket:delete',
+  /** Always local: the label printer is attached to this till. */
+  BASKET_PRINT_LABEL: 'basket:print-label',
+
   EXPENSE_CATEGORIES: 'expense:categories',
   EXPENSE_CREATE: 'expense:create',
   EXPENSE_LIST: 'expense:list',

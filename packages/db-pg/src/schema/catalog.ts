@@ -179,3 +179,35 @@ export const receiptTemplates = pgTable('receipt_templates', {
   ...syncColumns,
   ...timestamps,
 });
+
+/**
+ * A basket design: a named set of products with its own scannable barcode (BK…),
+ * plus one packing charge covering the basket, tags, net roll and ribbon. Many
+ * physical baskets share one design and one label. Building a basket moves no stock;
+ * scanning its barcode at checkout puts its products in the cart as ordinary lines
+ * (removable / swappable), so stock leaves only for what the customer takes.
+ */
+export const baskets = pgTable('baskets', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  barcode: text('barcode').notNull(),
+  packingCharge: doublePrecision('packing_charge').notNull().default(0),
+  /** 'draft' = still being built: can't be sold or labelled. 'ready' = finished. */
+  status: text('status', { enum: ['draft', 'ready'] }).notNull().default('ready'),
+  createdBy: text('created_by'),
+  ...syncColumns,
+  ...timestamps,
+}, (t) => ({
+  barcodeIdx: index('idx_baskets_barcode').on(t.barcode),
+}));
+
+export const basketItems = pgTable('basket_items', {
+  id: text('id').primaryKey(),
+  basketId: text('basket_id').notNull(),
+  productId: text('product_id').notNull(),
+  quantity: integer('quantity').notNull(),
+  ...syncColumns,
+  ...timestamps,
+}, (t) => ({
+  basketIdx: index('idx_basket_items_basket').on(t.basketId),
+}));

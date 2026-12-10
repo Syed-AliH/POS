@@ -131,6 +131,35 @@ CREATE INDEX IF NOT EXISTS idx_customers_live ON customers(is_deleted);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
 CREATE INDEX IF NOT EXISTS idx_grn_headers_created ON grn_headers(created_at);
 CREATE INDEX IF NOT EXISTS idx_grn_lines_product ON grn_lines(product_id);
+
+-- Basket designs (mirrors packages/db-pg/drizzle/0008_baskets.sql).
+CREATE TABLE IF NOT EXISTS baskets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  barcode TEXT NOT NULL,
+  packing_charge REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ready',
+  created_by TEXT,
+  device_id TEXT NOT NULL DEFAULT 'local',
+  branch_id TEXT NOT NULL DEFAULT 'main',
+  is_deleted INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_baskets_barcode ON baskets(barcode);
+
+CREATE TABLE IF NOT EXISTS basket_items (
+  id TEXT PRIMARY KEY,
+  basket_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  device_id TEXT NOT NULL DEFAULT 'local',
+  branch_id TEXT NOT NULL DEFAULT 'main',
+  is_deleted INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_basket_items_basket ON basket_items(basket_id);
 `;
 
 const ALTER_STATEMENTS = [

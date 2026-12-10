@@ -4,6 +4,8 @@ import type {
   AdvancedProductSearchInput,
   ApiResult,
   BackupInfo,
+  Basket,
+  BasketInput,
   BulkPriceIncreaseInput,
   BulkPriceRevertInput,
   Category,
@@ -261,6 +263,16 @@ export interface MamaBabiAPI {
     reload: (input: ReloadGiftCardInput) => Promise<ApiResult<GiftCard>>;
     deactivate: (id: string) => Promise<ApiResult<GiftCard>>;
   };
+  baskets: {
+    list: () => Promise<ApiResult<Basket[]>>;
+    get: (id: string) => Promise<ApiResult<Basket>>;
+    /** A scanned basket label's code; data is null when no basket has it. */
+    lookup: (code: string) => Promise<ApiResult<Basket | null>>;
+    create: (input: BasketInput) => Promise<ApiResult<Basket>>;
+    update: (id: string, input: BasketInput) => Promise<ApiResult<Basket>>;
+    remove: (id: string) => Promise<ApiResult<{ id: string }>>;
+    printLabel: (input: { basketId: string; copies: number; templateId?: string }) => Promise<ApiResult<{ printed: boolean; labelCount: number }>>;
+  };
   expenses: {
     categories: () => Promise<ApiResult<ExpenseCategory[]>>;
     create: (input: CreateExpenseInput) => Promise<ApiResult<ExpenseSummary>>;
@@ -478,6 +490,15 @@ export function createApi(): MamaBabiAPI {
       issue: (input) => invoke(IPC_CHANNELS.GIFT_CARD_ISSUE, input),
       reload: (input) => invoke(IPC_CHANNELS.GIFT_CARD_RELOAD, input),
       deactivate: (id) => invoke(IPC_CHANNELS.GIFT_CARD_DEACTIVATE, id),
+    },
+    baskets: {
+      list: () => invoke(IPC_CHANNELS.BASKET_LIST),
+      get: (id) => invoke(IPC_CHANNELS.BASKET_GET, id),
+      lookup: (code) => invoke(IPC_CHANNELS.BASKET_LOOKUP, code),
+      create: (input) => invoke(IPC_CHANNELS.BASKET_CREATE, input),
+      update: (id, input) => invoke(IPC_CHANNELS.BASKET_UPDATE, id, input),
+      remove: (id) => invoke(IPC_CHANNELS.BASKET_DELETE, id),
+      printLabel: (input) => invoke(IPC_CHANNELS.BASKET_PRINT_LABEL, input),
     },
     expenses: {
       categories: () => invoke(IPC_CHANNELS.EXPENSE_CATEGORIES),

@@ -1,10 +1,11 @@
 import { inArray } from 'drizzle-orm';
 import { products } from '@mama-babi/db-schema';
-import type { ApiResult, LabelTemplateSummary, Product } from '@shared/types';
-import { fetchCloudProductsByIds } from '../cloud/client';
+import type { ApiResult, Basket, LabelTemplateSummary, Product } from '@shared/types';
+import { apiFetch, fetchCloudProductsByIds } from '../cloud/client';
 import { isCloudMode } from '../cloud/config';
 import { getDb } from '../db';
-import { requireRole } from '../session';
+import { requireRole, requireSession } from '../session';
+import { handleBasketGet } from './baskets';
 import { logAudit } from '../services/audit';
 import { listLabelTemplates, getLabelTemplateById } from '../services/labelTemplates';
 import { printLabelsFromTemplate } from '../services/labelPrintTemplate';
@@ -145,6 +146,49 @@ export async function handleLabelPrintBatch(input: {
     return { success: true, data: result };
   } catch (e) {
     console.error('[label:print-batch] error:', e);
+    return { success: false, error: e instanceof Error ? e.message : 'Print failed' };
+  }
+}
+
+/**
+ * Labels for a basket: its name, its BK barcode and its full price (items at today's
+ * prices + the basket price). Open to every signed-in user, unlike product labels —
+ * the salesman builds the baskets and labels them on the spot. Prints on the shop's
+ * default label template unless one is given.
+ */
+export async function handleBasketLabelPrint(input: {
+  basketId: string;
+  copies: number;
+  templateId?: string;
+}): Promise<ApiResult<{ printed: boolean; labelCount: number }>> {
+  try {
+    requireSession();
+    const copies = Math.min(Math.max(1, Math.floor(Number(input.copies) || 1)), 200);
+    const basket = isCloudMode()
+      ? await apiFetch<Basket>('GET', `/api/v1/baskets/${encodeURIComponent(input.basketId)}`)
+      : handleBasketGet(input.basketId);
+    if (!basket.success || !basket.data) return { success: false, error: basket.success ? 'Basket not found' : basket.error };
+    if (basket.data.status === 'draft') return { success: false, error: 'Finish the basket (Save basket) before printing its label' };
+
+    const templates = listLabelTemplates();
+    const template = input.templateId
+      ? templates.find((t) => t.id === input.templateId)
+      : templates.find((t) => t.isDefault) ?? templates[0];
+    if (!template) return { success: false, error: 'No label template set up — ask a manager to add one under Labels' };
+
+    const label: LabelPrintProduct = {
+      name: basket.data.name,
+      sku: basket.data.barcode,
+      // Passed as-is: the BK code is chosen so the printer keeps it CODE128 (see
+      // newBasketBarcode), and the till looks baskets up by exactly this text.
+      barcode: basket.data.barcode,
+      price: basket.data.total,
+    };
+    const result = await printLabelsFromTemplate(template.id, Array.from({ length: copies }, () => ({ ...label })));
+    logAudit('labels', 'print_basket', basket.data.id, undefined, { copies, total: basket.data.total });
+    return { success: true, data: result };
+  } catch (e) {
+    console.error('[label:print-basket] error:', e);
     return { success: false, error: e instanceof Error ? e.message : 'Print failed' };
   }
 }

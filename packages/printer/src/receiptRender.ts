@@ -4,7 +4,7 @@ import type {
   ReceiptTemplateHeader,
   ReceiptTemplateSections,
 } from './index';
-import { DEFAULT_RECEIPT_SECTIONS, resolveStoreNameFontFamily, resolveReceiptLabels, resolveReceiptStyle, resolveReceiptZoneFontFamily } from './index';
+import { DEFAULT_RECEIPT_SECTIONS, receiptChargeLabel, resolveStoreNameFontFamily, resolveReceiptLabels, resolveReceiptStyle, resolveReceiptZoneFontFamily } from './index';
 
 /** Receipt designer canvas width — must match ThermalReceiptPreview. */
 export function receiptPreviewWidthPx(widthMm: 58 | 80): number {
@@ -277,6 +277,9 @@ export function buildReceiptPrintHtml(
     }
     if (sections.showDiscount && sale.discountAmount > 0) {
       parts.push(`<div class="row"><span>${escapeHtml(labels.discount)}</span><span>-${escapeHtml(fmtMoney(currency, sale.discountAmount))}</span></div>`);
+    }
+    if (sale.discountAmount < 0) {
+      parts.push(`<div class="row"><span>${escapeHtml(receiptChargeLabel(sale))}</span><span>+${escapeHtml(fmtMoney(currency, -sale.discountAmount))}</span></div>`);
     }
     if (sections.showTax) {
       parts.push(`<div class="row"><span>${escapeHtml(labels.tax)}</span><span>${escapeHtml(fmtMoney(currency, sale.taxAmount))}</span></div>`);

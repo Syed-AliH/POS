@@ -13,6 +13,7 @@ import { SetupPage } from './pages/SetupPage';
 
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const CheckoutPage = lazy(() => import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage })));
+const BasketsPage = lazy(() => import('./pages/BasketsPage').then((m) => ({ default: m.BasketsPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const ProductsPage = lazy(() => import('./pages/ProductsPage').then((m) => ({ default: m.ProductsPage })));
 const SalesHistoryPage = lazy(() => import('./pages/SalesHistoryPage').then((m) => ({ default: m.SalesHistoryPage })));
@@ -125,6 +126,7 @@ export function App() {
           >
             <Route index element={<Navigate to={session?.role === 'cashier' ? '/checkout' : '/dashboard'} replace />} />
             <Route path="checkout" element={<CheckoutPage />} />
+            <Route path="baskets" element={<ProtectedRoute roles={['cashier', 'manager', 'super_admin']}><BasketsPage /></ProtectedRoute>} />
             <Route path="returns" element={<ReturnsPage />} />
             <Route path="dashboard" element={<ProtectedRoute roles={['manager', 'super_admin']}><DashboardPage /></ProtectedRoute>} />
             <Route path="products" element={<ProtectedRoute roles={['manager', 'super_admin']}><ProductsPage /></ProtectedRoute>} />

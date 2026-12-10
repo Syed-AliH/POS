@@ -295,6 +295,8 @@ export async function createSale(
     discountAmount?: number;
     discountReason?: string;
     adjustmentAmount?: number;
+    /** Packing charge per basket scanned into the bill — a named surcharge. */
+    basketCharges?: Array<{ basketId?: string; name?: string; amount: number }>;
     status?: 'completed' | 'held';
     heldKey?: string;
     notes?: string;
@@ -370,12 +372,21 @@ export async function createSale(
 
   // Positive adjustment = surcharge (raises total), negative = extra discount.
   const adjustment = input.adjustmentAmount ?? 0;
-  const discountAmount = (input.discountAmount ?? 0) - adjustment;
+  let discountAmount = (input.discountAmount ?? 0) - adjustment;
   let discountReason = input.discountReason ?? null;
   if (adjustment !== 0) {
     const label = adjustment < 0
       ? `Adjustment discount (${Math.abs(adjustment).toFixed(2)})`
       : `Surcharge (${adjustment.toFixed(2)})`;
+    discountReason = discountReason ? `${discountReason}; ${label}` : label;
+  }
+  // Basket packing: a named surcharge, netted into the discount like the adjustment
+  // above so held bills and bill edits keep it. Same rule as desktop ipc/sales.ts.
+  for (const charge of input.basketCharges ?? []) {
+    const amount = Number(charge.amount);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    discountAmount -= amount;
+    const label = `Basket packing – ${String(charge.name ?? 'Basket').replace(/[;()\s]+/g, ' ').trim().slice(0, 60)} (${amount.toFixed(2)})`;
     discountReason = discountReason ? `${discountReason}; ${label}` : label;
   }
   const totalAmount = Math.max(
@@ -857,6 +868,7 @@ export async function getSaleReceiptPreview(db: PostgresClient, saleId: string) 
       })),
       subtotal: summary.subtotal,
       discountAmount: summary.discountAmount,
+      discountReason: summary.discountReason,
       taxAmount: summary.taxAmount,
       totalAmount: summary.totalAmount,
       paymentMethod: summary.paymentMethod,

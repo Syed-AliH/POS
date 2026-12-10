@@ -59,7 +59,15 @@ import {
   handleGrnVoid,
 } from './grn';
 import { handleListPrinters, handleSettingsGet, handleSettingsGetAll, handleSettingsSet } from './settings';
-import { handleLabelPreviewBatch, handleLabelPrintBatch, handleLabelTemplateGet, handleLabelTemplates } from './labels';
+import { handleBasketLabelPrint, handleLabelPreviewBatch, handleLabelPrintBatch, handleLabelTemplateGet, handleLabelTemplates } from './labels';
+import {
+  handleBasketCreate,
+  handleBasketDelete,
+  handleBasketGet,
+  handleBasketList,
+  handleBasketLookup,
+  handleBasketUpdate,
+} from './baskets';
 import {
   handleLabelCalibrate,
   handleLabelFeed,
@@ -448,6 +456,20 @@ export function registerIpcHandlers(): void {
   // Expenses go to the cloud like sales do. These used to run against the till's
   // local SQLite even in cloud mode, so an expense entered on the desktop never
   // reached the portal, cloud EOD or reports.
+  ipcMain.handle(IPC_CHANNELS.BASKET_LIST, () =>
+    withCloud(IPC_CHANNELS.BASKET_LIST, () => handleBasketList()));
+  ipcMain.handle(IPC_CHANNELS.BASKET_GET, (_e, id: string) =>
+    withCloud(IPC_CHANNELS.BASKET_GET, () => handleBasketGet(id), [id]));
+  ipcMain.handle(IPC_CHANNELS.BASKET_LOOKUP, (_e, code: string) =>
+    withCloud(IPC_CHANNELS.BASKET_LOOKUP, () => handleBasketLookup(code), [code]));
+  ipcMain.handle(IPC_CHANNELS.BASKET_CREATE, (_e, input) =>
+    withCloud(IPC_CHANNELS.BASKET_CREATE, () => handleBasketCreate(input), [input]));
+  ipcMain.handle(IPC_CHANNELS.BASKET_UPDATE, (_e, id: string, input) =>
+    withCloud(IPC_CHANNELS.BASKET_UPDATE, () => handleBasketUpdate(id, input), [id, input]));
+  ipcMain.handle(IPC_CHANNELS.BASKET_DELETE, (_e, id: string) =>
+    withCloud(IPC_CHANNELS.BASKET_DELETE, () => handleBasketDelete(id), [id]));
+  ipcMain.handle(IPC_CHANNELS.BASKET_PRINT_LABEL, (_e, input) => handleBasketLabelPrint(input));
+
   ipcMain.handle(IPC_CHANNELS.EXPENSE_CATEGORIES, () =>
     withCloud(IPC_CHANNELS.EXPENSE_CATEGORIES, () => handleExpenseCategories()));
   ipcMain.handle(IPC_CHANNELS.EXPENSE_CREATE, (_e, input) =>

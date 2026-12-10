@@ -9,6 +9,7 @@ import {
   Clock,
   CreditCard,
   Gift,
+  ShoppingBasket,
   LayoutGrid,
   LayoutDashboard,
   Package,
@@ -47,6 +48,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: 'Operations',
     items: [
       { to: '/checkout', label: 'Checkout', icon: ShoppingCart, roles: ['cashier', 'manager', 'super_admin'] },
+      { to: '/baskets', label: 'Baskets', icon: ShoppingBasket, roles: ['cashier', 'manager', 'super_admin'] },
       { to: '/sales', label: 'Sales History', icon: Receipt, roles: ['cashier', 'manager', 'super_admin'] },
       { to: '/eod', label: 'Day Close', icon: Clock, roles: ['cashier', 'manager', 'super_admin'] },
     ],

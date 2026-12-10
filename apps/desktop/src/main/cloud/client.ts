@@ -255,6 +255,16 @@ const handlers: Partial<Record<string, CloudHandler>> = {
   [IPC_CHANNELS.RETURN_CREATE]: async (input: unknown) =>
     apiFetch('POST', '/api/v1/returns', input),
 
+  [IPC_CHANNELS.BASKET_LIST]: async () => apiFetch('GET', '/api/v1/baskets'),
+  [IPC_CHANNELS.BASKET_GET]: async (id: unknown) => apiFetch('GET', `/api/v1/baskets/${encodeURIComponent(String(id))}`),
+  [IPC_CHANNELS.BASKET_LOOKUP]: async (code: unknown) =>
+    apiFetch('GET', `/api/v1/baskets/lookup/${encodeURIComponent(String(code))}`),
+  [IPC_CHANNELS.BASKET_CREATE]: async (input: unknown) => apiFetch('POST', '/api/v1/baskets', input),
+  [IPC_CHANNELS.BASKET_UPDATE]: async (id: unknown, input: unknown) =>
+    apiFetch('PATCH', `/api/v1/baskets/${encodeURIComponent(String(id))}`, input),
+  [IPC_CHANNELS.BASKET_DELETE]: async (id: unknown) =>
+    apiFetch('DELETE', `/api/v1/baskets/${encodeURIComponent(String(id))}`),
+
   [IPC_CHANNELS.EXPENSE_CATEGORIES]: async () => apiFetch('GET', '/api/v1/expense-categories'),
   [IPC_CHANNELS.EXPENSE_LIST]: async (params: unknown) => {
     const p = (params ?? {}) as { startDate?: string; endDate?: string; status?: string; categoryId?: string; limit?: number };

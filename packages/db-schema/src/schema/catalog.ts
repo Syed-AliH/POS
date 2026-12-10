@@ -147,3 +147,24 @@ export const receiptTemplates = sqliteTable('receipt_templates', {
   ...syncColumns,
   ...timestamps,
 });
+
+/** Basket designs — see the Postgres twin in packages/db-pg/src/schema/catalog.ts. */
+export const baskets = sqliteTable('baskets', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  barcode: text('barcode').notNull(),
+  packingCharge: real('packing_charge').notNull().default(0),
+  status: text('status', { enum: ['draft', 'ready'] }).notNull().default('ready'),
+  createdBy: text('created_by'),
+  ...syncColumns,
+  ...timestamps,
+});
+
+export const basketItems = sqliteTable('basket_items', {
+  id: text('id').primaryKey(),
+  basketId: text('basket_id').notNull(),
+  productId: text('product_id').notNull(),
+  quantity: integer('quantity').notNull(),
+  ...syncColumns,
+  ...timestamps,
+});

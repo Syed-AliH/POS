@@ -5,6 +5,7 @@ import * as reports from '../services/reports.service';
 import * as eodReports from '../services/eodReports.service';
 import * as expenses from '../services/expenses.service';
 import * as products from '../services/products.service';
+import * as ownerMoney from '../services/ownerMoney.service';
 import type { JwtUser } from '../types';
 
 const ownerOnly = [authenticate, requireRoles('super_admin', 'manager')];
@@ -115,5 +116,42 @@ export async function ownerRoutes(app: FastifyInstance) {
     const user = request.user as JwtUser;
     const { id } = request.params as { id: string };
     return expenses.deleteExpense(app.db, { id: user.id, name: user.name, role: user.role }, id);
+  });
+
+  // ── Owner's money (cash in hand + bank) — served by api/owner.ts on Vercel ──
+  app.get('/owner/money', { preHandler: ownerOnly }, async (request) => {
+    const query = request.query as { startDate?: string; endDate?: string; today?: string };
+    return ownerMoney.getOwnerMoney(app.db, query);
+  });
+
+  app.put('/owner/money/opening', { preHandler: ownerOnly }, async (request) => {
+    const user = request.user as JwtUser;
+    const body = z.object({ cash: z.number(), bank: z.number(), date: z.string() }).parse(request.body);
+    return ownerMoney.setOwnerMoneyOpenings(app.db, { id: user.id }, body);
+  });
+
+  const moneyEntryBody = z.object({
+    kind: z.enum(['in', 'out', 'transfer']).optional(),
+    account: z.enum(['cash', 'bank']).optional(),
+    amount: z.number().optional(),
+    category: z.string().nullable().optional(),
+    payee: z.string().nullable().optional(),
+    notes: z.string().nullable().optional(),
+    entryDate: z.string().optional(),
+  });
+
+  app.post('/owner/money/entries', { preHandler: ownerOnly }, async (request) => {
+    const user = request.user as JwtUser;
+    return ownerMoney.createOwnerMoneyEntry(app.db, { id: user.id }, moneyEntryBody.parse(request.body));
+  });
+
+  app.patch('/owner/money/entries/:id', { preHandler: ownerOnly }, async (request) => {
+    const { id } = request.params as { id: string };
+    return ownerMoney.updateOwnerMoneyEntry(app.db, id, moneyEntryBody.parse(request.body));
+  });
+
+  app.delete('/owner/money/entries/:id', { preHandler: ownerOnly }, async (request) => {
+    const { id } = request.params as { id: string };
+    return ownerMoney.deleteOwnerMoneyEntry(app.db, id);
   });
 }
