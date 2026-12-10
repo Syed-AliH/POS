@@ -272,6 +272,8 @@ export interface MamaBabiAPI {
     update: (id: string, input: BasketInput) => Promise<ApiResult<Basket>>;
     remove: (id: string) => Promise<ApiResult<{ id: string }>>;
     printLabel: (input: { basketId: string; copies: number; templateId?: string }) => Promise<ApiResult<{ printed: boolean; labelCount: number }>>;
+    /** The label templates printLabel can use — open to every signed-in user. */
+    labelTemplates: () => Promise<ApiResult<LabelTemplateSummary[]>>;
   };
   expenses: {
     categories: () => Promise<ApiResult<ExpenseCategory[]>>;
@@ -499,6 +501,7 @@ export function createApi(): MamaBabiAPI {
       update: (id, input) => invoke(IPC_CHANNELS.BASKET_UPDATE, id, input),
       remove: (id) => invoke(IPC_CHANNELS.BASKET_DELETE, id),
       printLabel: (input) => invoke(IPC_CHANNELS.BASKET_PRINT_LABEL, input),
+      labelTemplates: () => invoke(IPC_CHANNELS.BASKET_LABEL_TEMPLATES),
     },
     expenses: {
       categories: () => invoke(IPC_CHANNELS.EXPENSE_CATEGORIES),

@@ -148,6 +148,7 @@ export const IPC_CHANNELS = {
   BASKET_DELETE: 'basket:delete',
   /** Always local: the label printer is attached to this till. */
   BASKET_PRINT_LABEL: 'basket:print-label',
+  BASKET_LABEL_TEMPLATES: 'basket:label-templates',
 
   EXPENSE_CATEGORIES: 'expense:categories',
   EXPENSE_CREATE: 'expense:create',

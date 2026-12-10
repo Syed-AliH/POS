@@ -5,10 +5,15 @@ import { getApi } from '@renderer/lib/api';
 import { registerPageShortcuts } from '@renderer/lib/shortcuts';
 import { findCachedByBarcode, searchCachedProducts, useProductSearchStore } from '@renderer/stores/productSearchStore';
 import { toast } from '@renderer/stores/toastStore';
-import type { Basket, SearchProduct } from '@shared/types';
+import type { Basket, LabelTemplateSummary, SearchProduct } from '@shared/types';
 
 const api = getApi();
 const ROUTE = '/baskets';
+/**
+ * The template last used for basket labels on this till. Kept apart from the GRN's
+ * remembered template: basket labels usually go on a different size of tag.
+ */
+const TEMPLATE_KEY = 'baskets.labelTemplateId';
 /** A basket label's code — "BK" + 9 digits. */
 const BASKET_CODE = /^BK\d{9}$/i;
 
@@ -69,6 +74,8 @@ export function BasketsPage() {
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [copies, setCopies] = useState('1');
+  const [templates, setTemplates] = useState<LabelTemplateSummary[] | null>(null);
+  const [templateId, setTemplateId] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const scanRef = useRef<HTMLInputElement>(null);
 
@@ -84,9 +91,24 @@ export function BasketsPage() {
     else toast.error(r.error ?? 'Could not load baskets');
   };
 
+  const loadTemplates = async () => {
+    const r = await api.baskets.labelTemplates();
+    if (!r.success) {
+      setTemplates([]);
+      return;
+    }
+    const list = r.data ?? [];
+    setTemplates(list);
+    const remembered = localStorage.getItem(TEMPLATE_KEY);
+    setTemplateId(
+      list.find((t) => t.id === remembered)?.id ?? list.find((t) => t.isDefault)?.id ?? list[0]?.id ?? '',
+    );
+  };
+
   useEffect(() => {
     void loadCatalogue();
     void loadBaskets();
+    void loadTemplates();
     scanRef.current?.focus();
   }, []);
 
@@ -206,10 +228,16 @@ export function BasketsPage() {
     if (!draft.id || dirty) return;
     const n = Math.min(200, Math.max(1, Math.floor(Number(copies) || 1)));
     setPrinting(true);
-    const r = await api.baskets.printLabel({ basketId: draft.id, copies: n });
+    const r = await api.baskets.printLabel({ basketId: draft.id, copies: n, templateId: templateId || undefined });
     setPrinting(false);
-    if (r.success) toast.success(`Sent ${n} label${n === 1 ? '' : 's'} to the printer`);
-    else toast.error(r.error ?? 'Print failed');
+    if (r.success) {
+      if (templateId) localStorage.setItem(TEMPLATE_KEY, templateId);
+      toast.success(`Sent ${n} label${n === 1 ? '' : 's'} to the printer`);
+    } else {
+      toast.error(r.error ?? 'Print failed');
+      // A manager may have deleted the chosen template since this screen opened.
+      void loadTemplates();
+    }
   };
 
   const remove = async () => {
@@ -477,6 +505,26 @@ export function BasketsPage() {
 
               {draft.id && !draft.isDraft && (
                 <div className="mt-4 border-t pt-4 dark:border-slate-700">
+                  {templates && templates.length > 1 && (
+                    <label className="mb-2 block">
+                      <span className="text-xs text-slate-500">Label template</span>
+                      <select
+                        value={templateId}
+                        onChange={(e) => setTemplateId(e.target.value)}
+                        className="form-input mt-1 h-11 w-full"
+                      >
+                        {templates.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name} — {t.widthMm}×{t.heightMm}mm{(t.rollConfig?.columns ?? 1) > 1 ? ` · ${t.rollConfig?.columns}-up` : ''}
+                            {t.isDefault ? ' (default)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {templates && templates.length === 0 && (
+                    <p className="mb-2 text-xs text-amber-700">No label template set up yet — ask a manager to add one under Labels.</p>
+                  )}
                   <div className="flex items-end gap-2">
                     <label className="block">
                       <span className="text-xs text-slate-500">Labels</span>
@@ -491,7 +539,7 @@ export function BasketsPage() {
                         aria-label="Number of labels"
                       />
                     </label>
-                    <Button variant="secondary" className="flex-1" onClick={() => void printLabel()} loading={printing} disabled={dirty}>
+                    <Button variant="secondary" className="flex-1" onClick={() => void printLabel()} loading={printing} disabled={dirty || templates?.length === 0}>
                       <Printer className="h-4 w-4" /> Print label · PKR {total.toFixed(0)}
                     </Button>
                   </div>

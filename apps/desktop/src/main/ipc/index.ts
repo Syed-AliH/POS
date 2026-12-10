@@ -59,7 +59,7 @@ import {
   handleGrnVoid,
 } from './grn';
 import { handleListPrinters, handleSettingsGet, handleSettingsGetAll, handleSettingsSet } from './settings';
-import { handleBasketLabelPrint, handleLabelPreviewBatch, handleLabelPrintBatch, handleLabelTemplateGet, handleLabelTemplates } from './labels';
+import { handleBasketLabelPrint, handleBasketLabelTemplates, handleLabelPreviewBatch, handleLabelPrintBatch, handleLabelTemplateGet, handleLabelTemplates } from './labels';
 import {
   handleBasketCreate,
   handleBasketDelete,
@@ -469,6 +469,8 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.BASKET_DELETE, (_e, id: string) =>
     withCloud(IPC_CHANNELS.BASKET_DELETE, () => handleBasketDelete(id), [id]));
   ipcMain.handle(IPC_CHANNELS.BASKET_PRINT_LABEL, (_e, input) => handleBasketLabelPrint(input));
+  // Local-only like the print itself: the printer renders from this till's templates.
+  ipcMain.handle(IPC_CHANNELS.BASKET_LABEL_TEMPLATES, () => handleBasketLabelTemplates());
 
   ipcMain.handle(IPC_CHANNELS.EXPENSE_CATEGORIES, () =>
     withCloud(IPC_CHANNELS.EXPENSE_CATEGORIES, () => handleExpenseCategories()));

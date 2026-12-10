@@ -151,6 +151,21 @@ export async function handleLabelPrintBatch(input: {
 }
 
 /**
+ * Templates for the basket label picker. The general template list is manager-only
+ * (it feeds the designer), but the salesman printing basket labels must choose one.
+ * Always read locally, never forwarded to the cloud: handleBasketLabelPrint prints
+ * from this till's templates, so the ids offered here must be those.
+ */
+export function handleBasketLabelTemplates(): ApiResult<LabelTemplateSummary[]> {
+  try {
+    requireSession();
+    return { success: true, data: listLabelTemplates() };
+  } catch (e) {
+    return { success: false, error: e instanceof Error ? e.message : 'List failed' };
+  }
+}
+
+/**
  * Labels for a basket: its name, its BK barcode and its full price (items at today's
  * prices + the basket price). Open to every signed-in user, unlike product labels —
  * the salesman builds the baskets and labels them on the spot. Prints on the shop's
@@ -174,7 +189,14 @@ export async function handleBasketLabelPrint(input: {
     const template = input.templateId
       ? templates.find((t) => t.id === input.templateId)
       : templates.find((t) => t.isDefault) ?? templates[0];
-    if (!template) return { success: false, error: 'No label template set up — ask a manager to add one under Labels' };
+    if (!template) {
+      return {
+        success: false,
+        error: input.templateId
+          ? 'That label template was removed — pick another one'
+          : 'No label template set up — ask a manager to add one under Labels',
+      };
+    }
 
     const label: LabelPrintProduct = {
       name: basket.data.name,
