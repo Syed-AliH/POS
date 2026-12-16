@@ -1,4 +1,4 @@
-import { and, eq, gt, ne } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { v4 as uuid } from 'uuid';
 import { eodReports, ownerMoneyEntries, users } from '@mama-babi/db-pg';
 import type { PostgresClient } from '@mama-babi/db-pg';
@@ -8,7 +8,7 @@ import {
   currentOpenings,
   validateMoneyEntry,
   validateOpenings,
-  type DayCloseHandover,
+  type DayCloseReport,
   type MoneyEntryInput,
   type MoneyEntryRow,
 } from '../lib/ownerMoneyLedger';
@@ -39,25 +39,40 @@ async function loadEntries(db: PostgresClient): Promise<MoneyEntryRow[]> {
   }));
 }
 
-async function loadHandovers(db: PostgresClient): Promise<DayCloseHandover[]> {
-  // One live EOD per day (createEodReport soft-deletes the one it replaces).
+async function loadDayCloses(db: PostgresClient): Promise<DayCloseReport[]> {
+  // One live EOD per day (createEodReport soft-deletes the one it replaces). Every
+  // day, not just the period: the drawer's change is measured against the close before.
   const rows = await db
     .select({
       id: eodReports.id,
       reportDate: eodReports.reportDate,
-      amount: eodReports.cashToOwner,
       cashierName: eodReports.cashierName,
+      createdAt: eodReports.createdAt,
+      openingCash: eodReports.openingCash,
+      cashCounted: eodReports.totalCashCount,
+      expenses: eodReports.totalExpenses,
+      cashToOwner: eodReports.cashToOwner,
+      card: eodReports.cardPayments,
+      online: eodReports.onlinePayments,
     })
     .from(eodReports)
-    .where(and(eq(eodReports.isDeleted, false), gt(eodReports.cashToOwner, 0)));
-  return rows;
+    .where(eq(eodReports.isDeleted, false));
+  return rows.map((r) => ({
+    ...r,
+    openingCash: Number(r.openingCash ?? 0),
+    cashCounted: Number(r.cashCounted ?? 0),
+    expenses: Number(r.expenses ?? 0),
+    cashToOwner: Number(r.cashToOwner ?? 0),
+    card: Number(r.card ?? 0),
+    online: Number(r.online ?? 0),
+  }));
 }
 
 export async function getOwnerMoney(db: PostgresClient, params: { startDate?: string; endDate?: string; today?: string }) {
   const range = coerceReportDateRange(params);
   const today = params.today && /^\d{4}-\d{2}-\d{2}$/.test(params.today) ? params.today : localCalendarDate();
-  const [entries, handovers] = await Promise.all([loadEntries(db), loadHandovers(db)]);
-  return { success: true as const, data: buildOwnerMoneySummary(entries, handovers, range, today) };
+  const [entries, reports] = await Promise.all([loadEntries(db), loadDayCloses(db)]);
+  return { success: true as const, data: buildOwnerMoneySummary(entries, reports, range, today) };
 }
 
 export async function setOwnerMoneyOpenings(

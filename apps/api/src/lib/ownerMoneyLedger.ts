@@ -28,18 +28,54 @@ export interface MoneyEntryRow {
   createdAt: string;
 }
 
-/** Cash handed to the owner at a Day Close (eod_reports.cash_to_owner). */
-export interface DayCloseHandover {
+/** One live Day Close (eod_reports row) — the figures the Money tab uses. */
+export interface DayCloseReport {
   id: string;
   reportDate: string;
-  amount: number;
   cashierName: string | null;
+  createdAt: string;
+  openingCash: number;
+  /** Cash counted in the drawer at close, after the owner's handover was taken out. */
+  cashCounted: number;
+  expenses: number;
+  /** Cash handed to the owner at close: comes into cash in hand. */
+  cashToOwner: number;
+  /** Card and online takings: paid into the shop's bank, so they come into bank. */
+  card: number;
+  online: number;
+}
+
+/** Where a Day Close movement's money came from. */
+export type DayCloseChannel = 'cash' | 'card' | 'online';
+
+/** The drawer at one Day Close, with what changed since the one before. */
+export interface DrawerDay {
+  reportId: string;
+  date: string;
+  cashierName: string | null;
+  openingCash: number;
+  /** Worked out from the count, exactly as the till's Day Close does. */
+  cashSales: number;
+  expenses: number;
+  cashToOwner: number;
+  card: number;
+  online: number;
+  cashCounted: number;
+  /** cashCounted minus the previous close's count; null for the first close on record. */
+  change: number | null;
+  /**
+   * Opening cash minus the previous close's count. Should be 0: anything else means
+   * money was added to or taken from the drawer between closes without a record.
+   */
+  openingGap: number | null;
 }
 
 export interface MoneyMovement {
   id: string;
   /** 'dayclose' rows come from the till's Day Close and can't be edited here. */
   source: 'entry' | 'dayclose';
+  /** For a 'dayclose' row: handover cash, card takings or online takings. */
+  channel: DayCloseChannel | null;
   kind: 'in' | 'out' | 'transfer';
   account: MoneyAccount;
   toAccount: MoneyAccount | null;
@@ -65,8 +101,8 @@ export interface OwnerMoneySummary {
   period: {
     startDate: string;
     endDate: string;
-    /** Cash the owner received from Day Close in the period. */
-    fromDayClose: number;
+    /** What Day Close brought in over the period: handover cash, card and online. */
+    dayClose: Record<DayCloseChannel, number>;
     /** Other money in (anything recorded as 'in'), per account. */
     otherIn: Record<MoneyAccount, number>;
     /** Purchases and payments, per account. */
@@ -80,6 +116,12 @@ export interface OwnerMoneySummary {
   movements: MoneyMovement[];
   /** Categories already used for purchases, most used first — for the form's chips. */
   categories: string[];
+  drawer: {
+    /** The newest Day Close on record (whatever the period): the drawer right now. */
+    latest: DrawerDay | null;
+    /** Day Closes dated inside the period, newest first. */
+    days: DrawerDay[];
+  };
 }
 
 export const UNCATEGORISED = 'Other';
@@ -124,13 +166,45 @@ function isCounted(m: Pick<MoneyMovement, 'account' | 'toAccount' | 'date'>, ope
   });
 }
 
+const CHANNEL_CATEGORY: Record<DayCloseChannel, string> = {
+  cash: 'Day Close',
+  card: 'Card sales',
+  online: 'Online sales',
+};
+
+/** Every Day Close in date order, each compared with the close before it. */
+export function buildDrawerDays(reports: DayCloseReport[]): DrawerDay[] {
+  const ordered = [...reports].sort((a, b) => a.reportDate.localeCompare(b.reportDate) || a.createdAt.localeCompare(b.createdAt));
+  let previous: number | null = null;
+  return ordered.map((r) => {
+    const day: DrawerDay = {
+      reportId: r.id,
+      date: r.reportDate,
+      cashierName: r.cashierName,
+      openingCash: r.openingCash,
+      cashSales: r.cashCounted - r.openingCash + r.expenses + r.cashToOwner,
+      expenses: r.expenses,
+      cashToOwner: r.cashToOwner,
+      card: r.card,
+      online: r.online,
+      cashCounted: r.cashCounted,
+      change: previous == null ? null : r.cashCounted - previous,
+      openingGap: previous == null ? null : r.openingCash - previous,
+    };
+    previous = r.cashCounted;
+    return day;
+  });
+}
+
 export function buildOwnerMoneySummary(
   entries: MoneyEntryRow[],
-  handovers: DayCloseHandover[],
+  reports: DayCloseReport[],
   range: { startDate: string; endDate: string },
   today: string,
 ): OwnerMoneySummary {
   const openings = currentOpenings(entries);
+  // Up to today, like the balances: the drawer "now" is the newest close that happened.
+  const drawerDays = buildDrawerDays(reports.filter((r) => r.reportDate <= today));
 
   const all: MoneyMovement[] = [];
   for (const e of entries) {
@@ -138,6 +212,7 @@ export function buildOwnerMoneySummary(
     all.push({
       id: e.id,
       source: 'entry',
+      channel: null,
       kind: e.kind,
       account: e.account,
       toAccount: e.kind === 'transfer' ? e.toAccount : null,
@@ -151,23 +226,34 @@ export function buildOwnerMoneySummary(
       counted: false,
     });
   }
-  for (const h of handovers) {
-    if (!(h.amount > 0)) continue;
-    all.push({
-      id: `dayclose:${h.id}`,
-      source: 'dayclose',
-      kind: 'in',
-      account: 'cash',
-      toAccount: null,
-      amount: h.amount,
-      category: 'Day Close',
-      payee: null,
-      notes: null,
-      date: h.reportDate,
-      createdByName: h.cashierName,
-      createdAt: `${h.reportDate}T23:59:59.999Z`,
-      counted: false,
-    });
+  for (const r of reports) {
+    // The handover reaches the owner's cash in hand; card and online takings are
+    // settled into the bank. Cash left in the drawer is the shop's float, not yet the
+    // owner's, so it is shown separately (drawer) and never added to either balance.
+    const parts: Array<[DayCloseChannel, MoneyAccount, number]> = [
+      ['cash', 'cash', r.cashToOwner],
+      ['card', 'bank', r.card],
+      ['online', 'bank', r.online],
+    ];
+    for (const [channel, account, amount] of parts) {
+      if (!(amount > 0)) continue;
+      all.push({
+        id: `dayclose:${r.id}:${channel}`,
+        source: 'dayclose',
+        channel,
+        kind: 'in',
+        account,
+        toAccount: null,
+        amount,
+        category: CHANNEL_CATEGORY[channel],
+        payee: null,
+        notes: null,
+        date: r.reportDate,
+        createdByName: r.cashierName,
+        createdAt: `${r.reportDate}T23:59:59.999Z`,
+        counted: false,
+      });
+    }
   }
   for (const m of all) m.counted = isCounted(m, openings);
 
@@ -185,7 +271,8 @@ export function buildOwnerMoneySummary(
   const inPeriod = all
     .filter((m) => m.date >= range.startDate && m.date <= range.endDate)
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  const fromDayClose = inPeriod.filter((m) => m.counted && m.source === 'dayclose').reduce((s, m) => s + m.amount, 0);
+  const dayClose: Record<DayCloseChannel, number> = { cash: 0, card: 0, online: 0 };
+  for (const m of inPeriod) if (m.counted && m.channel) dayClose[m.channel] += m.amount;
   const otherIn = emptyByAccount();
   const out = emptyByAccount();
   const categoryMap = new Map<string, { cash: number; bank: number }>();
@@ -222,7 +309,7 @@ export function buildOwnerMoneySummary(
     period: {
       startDate: range.startDate,
       endDate: range.endDate,
-      fromDayClose,
+      dayClose,
       otherIn,
       out,
       byCategory: [...categoryMap.entries()]
@@ -235,6 +322,10 @@ export function buildOwnerMoneySummary(
     },
     movements: inPeriod,
     categories: [...usage.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c),
+    drawer: {
+      latest: drawerDays.at(-1) ?? null,
+      days: drawerDays.filter((d) => d.date >= range.startDate && d.date <= range.endDate).reverse(),
+    },
   };
 }
 

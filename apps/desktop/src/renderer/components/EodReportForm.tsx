@@ -15,6 +15,34 @@ function money(n: number): string {
   return `PKR ${n.toFixed(2)}`;
 }
 
+/**
+ * Before this hour, a Day Close is for the day that just ended. The shop closes near
+ * midnight; a close at 00:27 used to be filed under the new day, and that evening's
+ * own close then replaced it (one report per day) — losing a whole day's figures.
+ */
+const LATE_CLOSE_UNTIL_HOUR = 5;
+
+function previousDay(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function dayLabel(date: string): string {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+/** True between midnight and LATE_CLOSE_UNTIL_HOUR, re-checked each minute. */
+function useAfterMidnight(): boolean {
+  const check = () => new Date().getHours() < LATE_CLOSE_UNTIL_HOUR;
+  const [value, setValue] = useState(check);
+  useEffect(() => {
+    const id = window.setInterval(() => setValue(check()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return value;
+}
+
 export function EodReportForm() {
   const [openingCash, setOpeningCash] = useState('');
   const [cardPayments, setCardPayments] = useState('');
@@ -24,6 +52,11 @@ export function EodReportForm() {
   const [storeName, setStoreName] = useState('Store');
   const navigate = useNavigate();
   const today = useToday();
+  const afterMidnight = useAfterMidnight();
+  // null = follow the clock; set once the cashier picks a day themselves.
+  const [dayChoice, setDayChoice] = useState<'today' | 'yesterday' | null>(null);
+  const closingDay = dayChoice ?? (afterMidnight ? 'yesterday' : 'today');
+  const reportDate = closingDay === 'yesterday' ? previousDay(today) : today;
 
   // The day's expenses come from the Expenses tab — entered once, when they happen —
   // instead of being typed in again here. Re-read whenever this screen is shown
@@ -32,17 +65,17 @@ export function EodReportForm() {
   const [expensesLoaded, setExpensesLoaded] = useState(false);
   const [expensesError, setExpensesError] = useState<string | null>(null);
   const loadExpenses = async () => {
-    const result = await api.expenses.list({ startDate: today, endDate: today, limit: 500 });
+    const result = await api.expenses.list({ startDate: reportDate, endDate: reportDate, limit: 500 });
     setExpensesLoaded(true);
     if (result.success) {
       // Same counting rule as the Expenses tab, reports and the owner portal.
       setExpenses((result.data ?? []).filter((x) => x.status !== 'rejected'));
       setExpensesError(null);
     } else {
-      setExpensesError(result.error ?? 'Could not load today’s expenses');
+      setExpensesError(result.error ?? 'Could not load the day’s expenses');
     }
   };
-  useEffect(() => { void loadExpenses(); }, [today]);
+  useEffect(() => { void loadExpenses(); }, [reportDate]);
 
   useEffect(() => {
     api.settings.getAll().then((r) => {
@@ -187,13 +220,13 @@ export function EodReportForm() {
 
   const handleSubmit = async () => {
     if (expensesError) {
-      toast.error('Today’s expenses could not be loaded — retry before submitting so the report is complete.');
+      toast.error('The day’s expenses could not be loaded — retry before submitting so the report is complete.');
       return;
     }
     setSubmitting(true);
     // The shop's own calendar day, not UTC — after midnight UTC this used to file the
-    // report under the wrong date.
-    const dateStr = today;
+    // report under the wrong date. Just after midnight it is the day that ended.
+    const dateStr = reportDate;
     // A snapshot for the report; the expenses themselves already live in the
     // expenses table (entered on the Expenses tab), so nothing is recorded twice.
     const expenseLines = expenses.map((e) => ({ amount: e.amount, description: expenseDescription(e) }));
@@ -217,7 +250,7 @@ export function EodReportForm() {
       toast.error(result.error ?? 'Could not submit report');
       return;
     }
-    toast.success('EOD report submitted. An admin can now view it on the Mamababi portal. Submitting again today replaces it.');
+    toast.success(`EOD report for ${dayLabel(dateStr)} submitted. An admin can now view it on the Mamababi portal. Submitting again for the same day replaces it.`);
   };
 
   return (
@@ -225,6 +258,31 @@ export function EodReportForm() {
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">End of Day (EOD) Sales Report</h3>
         <span className="text-xs text-slate-400">Submitted to the Mamababi portal for admin review</span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="text-slate-500">Closing day</span>
+        {(['today', 'yesterday'] as const).map((choice) => {
+          const date = choice === 'today' ? today : previousDay(today);
+          return (
+            <button
+              key={choice}
+              type="button"
+              onClick={() => setDayChoice(choice)}
+              aria-pressed={closingDay === choice}
+              className={`min-h-[40px] rounded-lg border px-3 ${
+                closingDay === choice
+                  ? 'border-teal-600 bg-teal-50 font-semibold text-teal-800 dark:bg-teal-950 dark:text-teal-200'
+                  : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+              }`}
+            >
+              {choice === 'today' ? 'Today' : 'Yesterday'} · {dayLabel(date)}
+            </button>
+          );
+        })}
+        {afterMidnight && closingDay === 'yesterday' && (
+          <span className="text-xs text-slate-500">It’s after midnight, so this closes yesterday.</span>
+        )}
       </div>
 
       {/* Top payment inputs */}
@@ -282,7 +340,7 @@ export function EodReportForm() {
       {/* Day expenses — read from the Expenses tab */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <h4 className="font-medium text-sm">Today’s Expenses</h4>
+          <h4 className="font-medium text-sm">Expenses · {dayLabel(reportDate)}</h4>
           <div className="flex gap-2">
             <Button size="sm" variant="ghost" onClick={() => void loadExpenses()}>Refresh</Button>
             <Button size="sm" variant="secondary" onClick={() => navigate('/expenses')}>Add or edit expenses</Button>
@@ -295,7 +353,7 @@ export function EodReportForm() {
         ) : !expensesLoaded ? (
           <p className="text-sm text-slate-400">Loading…</p>
         ) : expenses.length === 0 ? (
-          <p className="text-sm text-slate-400">No expenses recorded today. Record them on the Expenses tab as they happen.</p>
+          <p className="text-sm text-slate-400">No expenses recorded for this day. Record them on the Expenses tab as they happen.</p>
         ) : (
           <table className="w-full text-sm">
             <tbody>
