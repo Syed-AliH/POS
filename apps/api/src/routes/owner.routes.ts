@@ -55,9 +55,11 @@ export async function ownerRoutes(app: FastifyInstance) {
     return reports.getSalesTrend(app.db, query);
   });
 
-  // End of Day reports submitted by POS terminals — admin viewing only.
+  // End of Day reports: submitted by the tills; the owner can also enter a missed day,
+  // move a close to the day it belongs to, and bring back a replaced one.
   app.get('/owner/eod-reports', { preHandler: ownerOnly }, async (request) => {
-    const query = request.query as { startDate?: string; endDate?: string; limit?: string };
+    const query = request.query as { startDate?: string; endDate?: string; limit?: string; replaced?: string };
+    if (query.replaced === '1') return eodReports.listReplacedDayCloses(app.db, query);
     return eodReports.listEodReports(app.db, {
       startDate: query.startDate,
       endDate: query.endDate,
@@ -68,6 +70,20 @@ export async function ownerRoutes(app: FastifyInstance) {
   app.get('/owner/eod-reports/:id', { preHandler: ownerOnly }, async (request) => {
     const { id } = request.params as { id: string };
     return eodReports.getEodReport(app.db, id);
+  });
+
+  app.post('/owner/eod-reports', { preHandler: ownerOnly }, async (request, reply) => {
+    const user = request.user as JwtUser;
+    const result = await eodReports.createOwnerDayClose(app.db, user, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.success) reply.code(result.conflict ? 409 : 400);
+    return result;
+  });
+
+  app.patch('/owner/eod-reports/:id', { preHandler: ownerOnly }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const result = await eodReports.moveDayClose(app.db, id, (request.body ?? {}) as Record<string, unknown>);
+    if (!result.success) reply.code(result.conflict ? 409 : result.error === 'Report not found' ? 404 : 400);
+    return result;
   });
 
   // ── Cash expenses ──────────────────────────────────────────────────────
